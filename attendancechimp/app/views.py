@@ -22,7 +22,8 @@ from decimal import Decimal, InvalidOperation
 from .models import (InstructorProfile, StudentProfile, Course, Enrollment,
                      Lecture, QRCodeUpload, create_user_with_profile)
 from .models import (is_instructor, is_student, create_course, create_lecture, 
-                     create_qr_upload, get_upload_data, getUploadsForCourse)
+                     create_qr_upload, get_upload_data, getUploadsForCourse,
+                     decodeQR)
 
 # from .models import(getUploadsForCourse)
 
@@ -133,7 +134,8 @@ def createLecture(request):
         return HttpResponse("Instructor login required", status=401)
 
     try:
-        create_lecture(request.POST.get("choice"), datetime.now(CDT).date())
+        create_lecture(request.POST.get("choice"), datetime.now(CDT).date(),
+                       request.POST.get("qrdata"))
     except ValueError as e:
         return HttpResponseBadRequest(str(e))
 
@@ -150,13 +152,19 @@ def createQRCodeUpload(request):
     '''
     if not is_student(request.user):
         return HttpResponse("Student login required", status=401)
+    image = request.FILES.get("imageUpload")
+    text = decodeQR(image)
+    lecture = None
 
-    try:
-        create_qr_upload(request.user, request.FILES.get("imageUpload"))
-    except ValueError as e:
-        return HttpResponseBadRequest(str(e))
+    if text:
+        lecture = Lecture.objects.filter(qr_identifier=text).first()
+    
+    create_qr_upload(request.user, image, lecture)
 
-    return HttpResponse("QR code uploaded")
+    if lecture is None:
+        return JsonResponse({"error": "Invalid QR code"}, status=400)
+    
+    return JsonResponse({"status": "ok"}, status=200)
 
 
 @require_GET

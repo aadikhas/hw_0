@@ -20,6 +20,8 @@ from django.db import models
 from django.contrib.auth.models import User
 from django.utils.dateparse import parse_time
 from django.utils import timezone
+from PIL import Image
+from pyzbar.pyzbar import decode
 
 import logging
 import string
@@ -110,7 +112,7 @@ def create_course(user, name, start_time, end_time, days):
                                  start_time=start, end_time=end)
 
 
-def create_lecture(course_name, lecture_date):
+def create_lecture(course_name, lecture_date, qrdata=None):
     '''
     Creates a Lecture for the course
     Args: 
@@ -123,11 +125,12 @@ def create_lecture(course_name, lecture_date):
     course = Course.objects.filter(name=course_name).first()
     if course is None:
         raise ValueError("No course with this name")
-    
-    return Lecture.objects.create(course=course, date=lecture_date)
+    qr_identifier = qrdata if qrdata else qr_generator(16)
+    return Lecture.objects.create(course=course, date=lecture_date,
+                                  qr_identifier=qr_identifier)
 
 
-def create_qr_upload(user, image_file):
+def create_qr_upload(user, image_file, lecture=None):
     '''
     Saves uploaded QR code image a student
     Args: 
@@ -136,8 +139,10 @@ def create_qr_upload(user, image_file):
     '''
     if image_file is None:
         raise ValueError("No image uploaded.")
+    image_file.seek(0)
     student = StudentProfile.objects.get(user=user)
-    return QRCodeUpload.objects.create(student=student, image=image_file)
+    return QRCodeUpload.objects.create(student=student, image=image_file,
+                                       lecture=lecture)
 
 
 def get_upload_data():
@@ -172,6 +177,17 @@ def getUploadsForCourse(course):
         if right_day and right_time:
             valid.append(u)
     return valid
+
+
+def decodeQR(image):
+    try:
+        codes = decode(Image.open(image))
+    except Exception:
+        return None
+    if not codes:
+        return None
+    return codes[0].data.decode("utf-8")
+
 
 # ---------------------------------------------------------------------------
 # User profiles
